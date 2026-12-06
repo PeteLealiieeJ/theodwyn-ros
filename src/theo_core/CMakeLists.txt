@@ -1,6 +1,12 @@
 cmake_minimum_required(VERSION 3.5)
 project(theo_core)
 
+# The following decides whether Sabertooth modules will use simple serial (legacy) or packetized serial
+#   OFF - packetized serial
+#   ON  - simple serial
+# Recall, the Sabertooth hardware must have the appropriate switches enabled at address 128 
+option(USE_SABERTOOTH_SIMPLESERIAL "Configures Sabertooth modules to use simple serial." OFF)
+
 # Default to C++14
 if(NOT CMAKE_CXX_STANDARD)
   set(CMAKE_CXX_STANDARD 14)
@@ -43,8 +49,12 @@ include_directories(${EIGEN3_INCLUDE_DIR})
 add_executable(mixer_node src/mixer.cpp)
 ament_target_dependencies(mixer_node rclcpp Eigen3 theo_msgs geometry_msgs)
 
+
 add_executable(sabertooth_node src/sabertooth.cpp)
 ament_target_dependencies(sabertooth_node rclcpp Boost theo_msgs)
+target_compile_definitions( sabertooth_node PRIVATE
+  USE_SABERTOOTH_SIMPLESERIAL=$<BOOL:${USE_SABERTOOTH_SIMPLESERIAL}>
+)
 
 add_executable(servo_responder_node src/servo_responder.cpp)
 ament_target_dependencies(servo_responder_node rclcpp theo_msgs)

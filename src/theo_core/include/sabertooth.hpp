@@ -10,7 +10,15 @@
 #include "rclcpp/rclcpp.hpp"
 #include "theo_msgs/msg/theo_mechanum_cmd.hpp"
 
-/// @brief Minimal wrapper around a Boost.Asio serial port that writes single bytes.
+/**
+ * @brief Minimal wrapper around a Boost.Asio serial port for talking to a Sabertooth.
+ *
+ * Supports two mutually exclusive protocols, selected at build time by the
+ * USE_SABERTOOTH_SIMPLESERIAL CMake option (default OFF):
+ *  - OFF: packetized serial; use writeSerialPacket().
+ *  - ON:  simplified serial (legacy); use writeSerialUI8().
+ * Calling the method for the other protocol prints an error and returns -1.
+ */
 class SabertoothSerialWriter
 {
 
@@ -29,18 +37,29 @@ public:
      * @brief Opens the port and sets the baud rate, closing it first if already open.
      * @param portname Device path (e.g. /dev/ttyTHS1).
      * @param baudrate Baud rate.
-     * @param timeout Timeout in deci-seconds.
+     * @param timeout Serial timeout in deci-seconds (default 5, i.e. 500 ms). If no valid packet
+     *                arrives within this time the Sabertooth stops its motors. Only sent in
+     *                packetized serial mode; ignored in simplified serial mode.
      * @return 0 on success, -1 on failure (error is printed to stderr).
      */
     int configureSerial(const std::string &, unsigned int, uint8_t = 5);
 
     /**
-     * @brief Writes one byte to the port.
+     * @brief Writes one raw byte to the port (simplified serial builds only).
      * @param uint8_in Byte to write.
-     * @return 0 on success, -1 on failure.
+     * @return 0 on success, -1 on failure, including when built for packetized serial.
      */
     int writeSerialUI8(uint8_t);
 
+    /**
+     * @brief Writes a 4-byte packetized serial frame (address 128, command, data, checksum).
+     *
+     * The checksum is (128 + command + data) & 0x7F. Data is clamped to [0, 127].
+     * Only available in packetized serial builds.
+     * @param command Sabertooth command byte (e.g. 0/1 motor 1 fwd/rev, 4/5 motor 2 fwd/rev).
+     * @param data    Command data byte, clamped to 0-127.
+     * @return 0 on success, -1 on failure, including when built for simplified serial.
+     */
     int writeSerialPacket(uint8_t, uint8_t);
 
     /// @brief Returns whether the serial port is open.
@@ -50,14 +69,18 @@ public:
     void close();
 
 private:
-    /// @brief Throwing implementation of configureSerial().
+    /// @brief Throwing implementation of configureSerial(); also sends the timeout packet in packetized mode.
     void _configureSerial(const std::string &, unsigned int,  uint8_t = 5);
 };
 
 /**
- * @brief Driver for one Sabertooth motor controller in simplified serial mode.
+ * @brief Driver for one Sabertooth motor controller.
  *
- * Motor 0 is commanded with bytes 1-127 (64 = stop) and motor 1 with bytes 128-255 (192 = stop).
+ * In packetized serial mode (default) each motor is commanded with a (command, data) packet:
+ * motor 0 uses commands 0 (forward) / 1 (reverse), motor 1 uses 4 / 5, with data = |throttle| * 127.
+ * With USE_SABERTOOTH_SIMPLESERIAL, motor 0 is commanded with bytes 1-127 (64 = stop)
+ * and motor 1 with bytes 128-255 (192 = stop).
+ * The Sabertooth DIP switches must match the selected mode (address 128).
  */
 class SingleSabertooth
 {
@@ -75,25 +98,33 @@ public:
      */
     SingleSabertooth(boost::asio::io_service &, const std::string &, unsigned int);
 
+    /// @brief Stops both motors by sending zero throttle.
     ~SingleSabertooth();
 
     /**
      * @brief Sends throttle commands to both motors of this controller.
+     *
+     * Uses packetized or simplified serial depending on the build option.
      * @param throttle_0 Throttle for motor 0 in [-1, 1].
      * @param throttle_1 Throttle for motor 1 in [-1, 1].
      */
     void sendThrottles(double, double);
 
 private:
+    /// @brief Command/data pair for one motor. In simplified serial mode only data is used (the full byte).
     struct SabertoothPacket
     {
+        /// Packetized serial command byte.
         uint8_t command;
+        /// Packetized serial data byte (or the raw command byte in simplified serial).
         uint8_t data;
+        /// @param command Command byte.
+        /// @param data Data byte.
         explicit SabertoothPacket(uint8_t, uint8_t);
     };
-    /// @brief Converts a [-1, 1] throttle to the motor 0 command byte (1-127, 64 = stop).
+    /// @brief Converts a [-1, 1] throttle to a motor 0 packet (packetized: command 0/1; simplified: byte 1-127, 64 = stop).
     SabertoothPacket _convertThrottle_0(double) const;
-    /// @brief Converts a [-1, 1] throttle to the motor 1 command byte (128-255, 192 = stop).
+    /// @brief Converts a [-1, 1] throttle to a motor 1 packet (packetized: command 4/5; simplified: byte 128-255, 192 = stop).
     SabertoothPacket _convertThrottle_1(double) const;
 };
 

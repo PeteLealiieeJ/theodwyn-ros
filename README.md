@@ -115,6 +115,8 @@ Each of the provided packages has respective configuration files, which may be u
 | `portname_1` | string  | `/dev/ttyTHS2` | portname for second saberooth module    |
 | `baudrate`   | int32   | `9600`           | set baudrate of both sabertooths        |
 
+> [!NOTE]
+> `theo_core` may be built for either of two supported *sabertooth motor driver* serial modes: packetized serial at the 128 address configuration (default) and simplified serial. Either of those two modes may be set within the `theo_core` `CMakeLists.txt` file using the `USE_SABERTOOTH_SIMPLESERIAL` option, where `ON` enables simplified serial and `OFF` packetized serial.
 
 ### theo_teleop
 
